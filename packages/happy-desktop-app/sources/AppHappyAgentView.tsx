@@ -24,6 +24,7 @@ import {
     useMemo,
     useRef,
     useSyncExternalStore,
+    type ReactElement,
     type ReactNode,
 } from "react";
 import type { ConversationSummary } from "happy-desktop-state";
@@ -467,9 +468,11 @@ import {
     type PeekLinks,
 } from "happy-desktop-ui";
 import { APP_SHORTCUTS } from "./appShortcuts";
+import { workspaceChatsMenuChoice, workspaceChatsMenuItems } from "./workspaceChatsMenu";
 import { happyAgentConversationContent } from "happy-desktop-state";
 import { HappyAgentVersionProvider } from "./HappyAgentVersionProvider";
 import {
+    closedChatLatestFind,
     commandPaletteIndexMove,
     commandPaletteResults,
     commandPaletteRowAt,
@@ -1372,6 +1375,21 @@ export interface AppHappyAgentViewProps {
     onPipelineRunOpen?(happyAgentId: string, runId: string): void;
     /** Leaves the open artifact for wherever it was opened from. */
     onArtifactClose?(happyAgentId: string): void;
+    /**
+     * Leaves whichever page is in front — the artifacts, an artifact, the
+     * feed, a Surface, the inbox, a profile, a new bot or task — for where the
+     * reader was before it. Command-W on a page; absent, the chord is unbound
+     * there.
+     */
+    onPageClose?(): void;
+    /**
+     * Closes the window. Command-W asks for it only once it has found nothing
+     * of the window's own left to close: no tab, no pane, no project open, no
+     * machine. Supplied by a shell that can close its window; absent in a
+     * browser tab and under a shell too old to offer it, where the chord then
+     * does nothing.
+     */
+    onWindowClose?(): void;
     /** The person whose profile the URL opens, on the addressed Happy Agent. */
     userProfileId?: string;
     /** Addresses one person's profile on one Happy Agent. */
@@ -2205,13 +2223,25 @@ function toolTabsPlaced(
  * What Command-W closes: the right pane's tab while the keyboard is in the
  * pane, or the pane itself when nothing in it is closable; otherwise the main
  * content's tab, exactly as before the pane had tabs of its own.
+ *
+ * One case follows what the reader did rather than where the keyboard is. A
+ * link, a card, or a command in the conversation opens its view beside it and
+ * leaves the keyboard where it was, so the view the reader has just opened is
+ * `panelFronted`: it is the thing in front, and it closes before the
+ * conversation it was opened from. Only a view with a close of its own counts;
+ * the permanent lists never stand between Command-W and the main content.
  */
 export function workspaceCloseTargetFind(
     focusedPane: TaskLayoutPaneName,
     panel: HappyAgentPanelSnapshot,
     checkoutClosed: boolean,
+    panelFronted = false,
 ): { type: "view"; viewId: string } | { type: "pane" } | { type: "main" } {
-    if (focusedPane !== "side" || !panel.open || checkoutClosed) return { type: "main" };
+    if (!panel.open || checkoutClosed) return { type: "main" };
+    if (focusedPane !== "side") {
+        const fronted = panelFronted ? panelFrontedCloseTargetFind(panel) : undefined;
+        return fronted === undefined ? { type: "main" } : { type: "view", viewId: fronted };
+    }
     const viewId =
         panelCloseTargetFind(panel) ??
         (panel.activeViewId === "files" && panel.filesViewOpen ? "files" : undefined);
@@ -2232,6 +2262,99 @@ function panelCloseTargetFind(panel: HappyAgentPanelSnapshot): string | undefine
         (entry) => entry.id === panel.activeViewId && entry.placement === "panel",
     );
     return tab?.id;
+}
+
+/**
+ * The view in front of the pane that the conversation can open from where the
+ * keyboard is: a preview, a file, a change, an artifact, another chat, or one
+ * of its own tabs. A terminal or a page the reader started is theirs to close
+ * from inside the pane, never by a Command-W meant for the conversation.
+ */
+function panelFrontedCloseTargetFind(panel: HappyAgentPanelSnapshot): string | undefined {
+    const viewId = panelCloseTargetFind(panel);
+    const tab = panel.tabs.find((entry) => entry.id === viewId);
+    if (tab === undefined) return viewId;
+    return tab.kind === "chat" || (tab.kind === "browser" && tab.artifactId !== undefined)
+        ? viewId
+        : undefined;
+}
+
+/**
+ * Which pane the reader last touched, with the conversation that was open,
+ * the tab the main content had in front, and what the pane beside it had in
+ * front at that moment.
+ */
+interface WorkspacePaneTouch {
+    readonly pane: TaskLayoutPaneName;
+    readonly scope: string;
+    readonly main: string;
+    readonly front: string;
+}
+
+/** A surface nobody has touched yet: no conversation's pane is newer than it. */
+const WORKSPACE_PANE_UNTOUCHED: WorkspacePaneTouch = {
+    pane: "main",
+    scope: "",
+    main: "",
+    front: "",
+};
+
+/**
+ * The conversation on screen, the tab the main content has in front of it, and
+ * what the pane beside it has in front, as three comparable values. A view
+ * that is replaced in place — the preview, a file, an artifact — is named with
+ * what it shows, so opening the next one reads as a different view in front.
+ */
+function workspacePaneStanding(
+    workspace: HappyAgentWorkspaceStore,
+): Pick<WorkspacePaneTouch, "scope" | "main" | "front"> {
+    const { activeMainViewId, address, fileTabs } = workspace.get();
+    const panel = workspace.panel.get();
+    const scope = `${address.groupId ?? ""}/${address.conversationId ?? ""}`;
+    const main = activeMainViewId ?? "";
+    if (!panel.open) return { scope, main, front: "closed" };
+    switch (panel.activeViewId) {
+        case "preview":
+            return {
+                scope,
+                main,
+                front: `preview:${panel.previewEntryId ?? ""}:${String(panel.previewMediaIndex ?? "")}`,
+            };
+        case "change":
+            return { scope, main, front: `change:${panel.changeViewPath ?? ""}` };
+        case HAPPY_AGENT_PANEL_FILE_VIEW_ID:
+            return {
+                scope,
+                main,
+                front: `file:${fileTabs.find((tab) => tab.placement === "panel")?.id ?? ""}`,
+            };
+        case "artifact":
+            return {
+                scope,
+                main,
+                front: `artifact:${panel.artifactView?.artifactId ?? ""}@${String(panel.artifactView?.version ?? "")}`,
+            };
+        default:
+            return { scope, main, front: panel.activeViewId };
+    }
+}
+
+/**
+ * Whether the main content has brought something forward since the reader last
+ * touched the pane beside it: another conversation, or another tab of the main
+ * strip. A row in the pane's Activity opens a subagent's own tab, a file or a
+ * tool moves out of the pane into the main strip; either way the reader's hand
+ * was in the pane and what they opened is not. It is what they are looking at,
+ * so it is what Command-W closes, before anything in the pane they opened it
+ * from.
+ */
+function workspaceMainCameForward(
+    touch: WorkspacePaneTouch,
+    standing: Pick<WorkspacePaneTouch, "scope" | "main">,
+): boolean {
+    return (
+        touch.pane === "side" && (touch.scope !== standing.scope || touch.main !== standing.main)
+    );
 }
 
 /**
@@ -5496,7 +5619,11 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
     // early returns because the window's own dialogs are mounted beside it: a
     // surface that answers on one route and not another is not a window-level
     // surface at all.
-    const routeContent = (): ReactNode => {
+    //
+    // A page is any screen other than the conversations' workspace. Nothing
+    // for an address that shows the workspace, or one whose page cannot be
+    // shown yet and so falls through to it.
+    const pageContent = (): ReactElement | undefined => {
         if (props.messagingChannelId !== undefined) {
             const id = props.messagingChannelId as HappyMessagingChannelId;
             const store = active?.session?.messagingChannel?.(id);
@@ -5848,6 +5975,12 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
                 </>
             );
 
+        return undefined;
+    };
+
+    // The conversations' workspace, which is what the window shows when no
+    // page is in front of it.
+    const workspaceContent = (): ReactNode => {
         if (active?.session)
             return (
                 <HappyAgentWorkspaceSurface
@@ -5899,6 +6032,7 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
                     onFileSelect={(groupId, chatId, path, kind, replace) =>
                         props.onFileSelect(active.id, groupId, chatId, path, kind, replace)
                     }
+                    {...(props.onWindowClose ? { onWindowClose: props.onWindowClose } : {})}
                     onExternalLinkOpen={props.onExternalLinkOpen ?? openExternalLink}
                     linkOpenDefault={settings.linkOpenPlacement}
                     platform={props.platform}
@@ -6006,6 +6140,7 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
               },
           }
         : undefined;
+    const page = pageContent();
     return (
         <HappyAgentVersionProvider lastKnownVersion={active?.version}>
             <GenUiMachineContext value={genUiMachine}>
@@ -6100,9 +6235,35 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
                                         props.blueprintOpen,
                                     ].join("\u0000")}
                                 >
-                                    {routeContent()}
+                                    {page ?? workspaceContent()}
                                 </RenderErrorBoundary>
                             </AppShell>
+                            {/* Command-W on a page leaves it for where the reader was
+                                before it, as the page's own Back does where it has one.
+                                The workspace binds the chord itself, to the tab or pane
+                                in front, so the two never answer at once. */}
+                            {page !== undefined && props.onPageClose ? (
+                                <WindowShortcuts
+                                    actions={[
+                                        {
+                                            run: props.onPageClose,
+                                            shortcut: APP_SHORTCUTS.tabClose,
+                                        },
+                                    ]}
+                                />
+                            ) : null}
+                            {/* A window still waiting for its machine holds nothing to
+                                close, so the chord closes the window itself. */}
+                            {page === undefined && !active?.session && props.onWindowClose ? (
+                                <WindowShortcuts
+                                    actions={[
+                                        {
+                                            run: props.onWindowClose,
+                                            shortcut: APP_SHORTCUTS.tabClose,
+                                        },
+                                    ]}
+                                />
+                            ) : null}
                             {/* Command-K belongs to the window rather than to a workspace: it is
                 offered on every route, including the ones no machine is behind.
                 It only opens. The dispatcher stands down while any dialog is
@@ -8251,6 +8412,8 @@ interface HappyAgentWorkspaceSurfaceProps {
     onChatClose(groupId: string, chatId: string, fallbackChatId?: string): boolean;
     /** Selects a chat of this Happy Agent and brings its row into view in the sidebar. */
     onSidebarReveal(groupId: string, chatId: string): void;
+    /** Closes the window, once Command-W has nothing in the workspace left to close. */
+    onWindowClose?(): void;
     onFileClose(groupId: string, path: string): void;
     onFileSelect(
         groupId: string,
@@ -8356,6 +8519,15 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
     // Back, Escape and the keyboard's pane commands alike.
     const placeStore = props.place;
     const place = useSyncExternalStore(placeStore.subscribe, placeStore.get, placeStore.get);
+    // Which pane the reader last touched, and what the pane beside the
+    // conversation showed at that moment, which is how Command-W tells a view
+    // opened since then from one that was already there. Every press counts,
+    // in the pane that has focus already too; one in the peek is in neither.
+    const workspacePaneTouch = useRef<WorkspacePaneTouch>(WORKSPACE_PANE_UNTOUCHED);
+    const workspacePaneTouched = (pane: TaskLayoutPaneName | "peek"): void => {
+        if (pane === "peek") return;
+        workspacePaneTouch.current = { pane, ...workspacePaneStanding(props.workspace) };
+    };
     const workspace = useSyncExternalStore(
         reactFrameSubscribe(props.workspace),
         props.workspace.get,
@@ -9385,9 +9557,16 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
             return;
         }
         // A detached subagent's tab is an address, not a member of the list:
-        // closing it only steps back to the sessions that are listed.
+        // closing it only steps back to the sessions that are listed. The
+        // window's navigation knows which of them the reader came from, so it
+        // lands there; the first listed session is only where a window with
+        // no such memory goes.
         if (tabId === detachedConversationId) {
-            props.onChatSelect(openGroup?.id, openGroup?.conversations[0]?.id, true);
+            const fallbackSessionId = openGroup?.conversations[0]?.id;
+            const landed =
+                openGroup !== undefined &&
+                props.onChatClose(openGroup.id, tabId, fallbackSessionId);
+            if (!landed) props.onChatSelect(openGroup?.id, fallbackSessionId, true);
             return;
         }
         groupTabsClose([tabId]);
@@ -9407,6 +9586,58 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
         else if (viewId === "artifact") props.workspace.panel.artifactViewClose();
         else props.workspace.panel.tabClose(viewId as HappyAgentPanelTabId);
     };
+    // The chat most recently closed here, which the reopen chord brings back
+    // to the strip with everything said in it. A bot's or a task's single
+    // conversation is not a tab that closes, so there is none to bring back.
+    const closedChat =
+        openGroup === undefined || openGroup.singleConversationId !== undefined
+            ? undefined
+            : closedChatLatestFind(workspace.list.archivedSessions, openGroup.id);
+    // A closed chat is asked of the host by id and addressed only once it is
+    // back: the host stopped listing it when it was archived, so there is no
+    // entry to check the request against first. The reopen chord, the strip's
+    // chats menu, and the palette's archived rows all bring one back this way.
+    const closedChatRestore = (sessionId: HappyAgentSessionId) => {
+        if (!openGroup || !happyAgentOnline()) return;
+        const groupId = openGroup.id;
+        void props.workspace
+            .conversationRestore(sessionId)
+            .then(() => props.onChatSelect(groupId, sessionId))
+            .catch(() => undefined);
+    };
+    const closedChatReopen = () => {
+        if (closedChat) closedChatRestore(closedChat.id);
+    };
+    // The strip's own menu of this place's chats, open and closed. Offered
+    // where the strip's tabs are chats that close and come back: a project or
+    // a workspace. A bot's or a task's one conversation, and a subagent shown
+    // on its own, have no such history to offer.
+    const chatsMenu =
+        openGroup === undefined ||
+        openGroup.singleConversationId !== undefined ||
+        detachedConversationId !== undefined
+            ? undefined
+            : {
+                  // Read when the menu opens, so each row's time is told then.
+                  items: () =>
+                      workspaceChatsMenuItems({
+                          archivedSessions: workspace.list.archivedSessions,
+                          groupId: openGroup.id,
+                          now: props.clock.get(),
+                          online: availability.online,
+                          open: openGroup.conversations,
+                      }),
+                  onSelect: (id: string) => {
+                      const choice = workspaceChatsMenuChoice(id, {
+                          archivedSessions: workspace.list.archivedSessions,
+                          groupId: openGroup.id,
+                          open: openGroup.conversations,
+                      });
+                      if (choice?.kind === "open")
+                          props.onChatSelect(openGroup.id, choice.sessionId);
+                      else if (choice?.kind === "closed") closedChatRestore(choice.sessionId);
+                  },
+              };
     const activeTabClose = () => {
         activeTabCloseRun();
         sideFocusRepair();
@@ -9452,10 +9683,24 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
             taskTabClose(sharedFront.id);
             return;
         }
+        const standing = workspacePaneStanding(props.workspace);
+        // What the reader opened in main from the side pane is in front of
+        // that pane, and from here on main is where they are.
+        let pane: TaskLayoutPaneName = focused === "side" ? "side" : "main";
+        if (pane === "side" && workspaceMainCameForward(workspacePaneTouch.current, standing)) {
+            workspacePaneTouch.current = { pane: "main", ...standing };
+            placeStore.focusUpdate("main");
+            pane = "main";
+        }
+        const touch = workspacePaneTouch.current;
         const target = workspaceCloseTargetFind(
-            focused === "side" ? "side" : "main",
+            pane,
             props.workspace.panel.get(),
             checkoutClosed,
+            // The same conversation, and a different view in front of the
+            // pane than when the reader last touched the main content: they
+            // opened it from here, and it is what they are looking at.
+            touch.scope === standing.scope && touch.front !== standing.front,
         );
         if (target.type !== "main") {
             if (target.type === "view") panelViewClose(target.viewId);
@@ -9472,6 +9717,10 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                     '[data-happy-desktop-ui="task-layout-main"] [data-happy-desktop-ui="tab"][aria-selected="true"]',
                 );
                 mainTab?.focus();
+                workspacePaneTouch.current = {
+                    pane: "main",
+                    ...workspacePaneStanding(props.workspace),
+                };
                 placeStore.sideGone();
             }
             return;
@@ -9479,7 +9728,10 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
         const current = props.workspace.get();
         const tabId = current.activeMainViewId ?? current.address.conversationId;
         if (tabId) tabCloseRequest(tabId);
-        else if (openGroup) props.workspace.groupArchiveOpen(openGroup.id);
+        // A project with no tab open has nothing left to close, so the chord
+        // closes the window. It does not offer to archive the project: that is
+        // asked for by name, from the project's own menu in the sidebar.
+        else props.onWindowClose?.();
     };
     /**
      * One tab closed by the reader — Cmd-W, its ×, or its menu's single-tab
@@ -10970,6 +11222,7 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                 }}
                 focus={place.focus}
                 onFocusChange={(pane) => placeStore.focusUpdate(pane)}
+                onPaneTouch={workspacePaneTouched}
                 // Folded away, the panel stays mounted out of sight, so what it
                 // keeps — its tabs' views, where they were scrolled — is there
                 // when it opens again. Leaving the workspace lets those go.
@@ -11166,9 +11419,17 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                                 actions={[
                                     // Cmd-W is consistently the workspace's close
                                     // command. The live handler simply has nothing to
-                                    // do when Files or an offline session is the only
-                                    // current target.
+                                    // do when an offline session is the only current
+                                    // target, and closes the window when no tab is.
                                     { run: activeTabClose, shortcut: APP_SHORTCUTS.tabClose },
+                                    ...(closedChat
+                                        ? [
+                                              {
+                                                  run: closedChatReopen,
+                                                  shortcut: APP_SHORTCUTS.chatReopen,
+                                              },
+                                          ]
+                                        : []),
                                     ...(checkoutClosed
                                         ? []
                                         : [
@@ -11286,16 +11547,40 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                                     }
                                     activeId={mainStripActiveId}
                                     // Who else is looking at the session, while the
-                                    // session is what the main pane shows.
+                                    // session is what the main pane shows. The chats
+                                    // menu after it holds the band's far edge instead
+                                    // of sliding along with the tabs, and hangs its
+                                    // card in the window's overlay lane.
                                     trailing={
-                                        props.chatId !== undefined && mainConversationShown ? (
-                                            <HappyAgentViewersSlot
-                                                target={{
-                                                    type: "agent",
-                                                    id: props.chatId,
-                                                }}
-                                                viewers={props.viewers}
-                                            />
+                                        (props.chatId !== undefined && mainConversationShown) ||
+                                        chatsMenu ? (
+                                            <>
+                                                {props.chatId !== undefined &&
+                                                mainConversationShown ? (
+                                                    <HappyAgentViewersSlot
+                                                        target={{
+                                                            type: "agent",
+                                                            id: props.chatId,
+                                                        }}
+                                                        viewers={props.viewers}
+                                                    />
+                                                ) : null}
+                                                {chatsMenu ? (
+                                                    <MenuButton
+                                                        align="end"
+                                                        icon="history"
+                                                        iconSize={12}
+                                                        items={chatsMenu.items}
+                                                        label="Show chats"
+                                                        menuLabel="Chats"
+                                                        menuMaxHeight={420}
+                                                        menuPageSize={100}
+                                                        menuWidth={300}
+                                                        onSelect={chatsMenu.onSelect}
+                                                        overlay
+                                                    />
+                                                ) : null}
+                                            </>
                                         ) : undefined
                                     }
                                     // One document needs no strip: the band floats over the
@@ -11682,6 +11967,18 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                             {/* With no project open there is no tab strip, so this side of
                         the window would have no lane to drag it by. */}
                             {desktop ? <WindowDragRegion /> : null}
+                            {/* Nor is there anything for Command-W to close but the
+                            window. */}
+                            {props.onWindowClose ? (
+                                <WindowShortcuts
+                                    actions={[
+                                        {
+                                            run: props.onWindowClose,
+                                            shortcut: APP_SHORTCUTS.tabClose,
+                                        },
+                                    ]}
+                                />
+                            ) : null}
                             {/* No banner for an unreachable Happy Agent here either. The sidebar
                         footer is the window's one account
                         of the machine being out of touch, and this screen has

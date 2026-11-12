@@ -111,6 +111,12 @@ export type TaskLayoutProps = {
     /** Reports the pane the reader pressed in or moved focus into. */
     onFocusChange?: (pane: TaskLayoutFocus) => void;
     /**
+     * Reports every press in a pane and every focus move into one, in the pane
+     * that has focus already too, where `onFocusChange` reports a change of
+     * pane only.
+     */
+    onPaneTouch?: (pane: TaskLayoutFocus) => void;
+    /**
      * Where a carried item may be dropped. `main` and `side` are the panes
      * themselves, each a whole region. `split` and `floating` are drawn over
      * the main pane, over the box each would take: the trailing edge a side
@@ -274,6 +280,7 @@ export function TaskLayout(props: TaskLayoutProps) {
         "onAdd",
         "focus",
         "onFocusChange",
+        "onPaneTouch",
         "onSideCollapsedChange",
         "onSizeChange",
         "side",
@@ -348,6 +355,7 @@ export function TaskLayout(props: TaskLayoutProps) {
     };
     const paneFocusRead = (target: EventTarget | null): void => {
         const name = paneOf(target);
+        if (name !== undefined) local.onPaneTouch?.(name);
         if (name === undefined || name === focusedPane) return;
         // The reader put focus there themselves: nothing is handed back.
         focusShownBefore.current = name;
