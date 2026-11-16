@@ -39,6 +39,7 @@ import {
     markdownBodyPrepare,
     markdownBodyWidth,
     plainTextBodyWidth,
+    markdownMediaSignature,
     plainTextHeight,
     MESSAGE_PLAIN_LINE_HEIGHT,
     messageTextLayoutCacheCreate,
@@ -988,6 +989,32 @@ function messageMarkdownBodyHeight(
         input.streaming,
         messageLayoutsHeight(input.layouts),
         input.people !== undefined,
+        true,
+    );
+}
+
+/**
+ * What a settled message body has learned of its lone pictures' shapes and its
+ * pages' heights (`messageMarkdownMedia`), as part of a row key: empty for a
+ * body with neither. Read from the same resolved text the row is sized from,
+ * so the parsed body is shared with it. A streaming body is sized again with
+ * every delta, so it needs none. `at` is the version of the learned sizes the
+ * caller read, so a memoized render asks again exactly when a size arrives.
+ */
+export function messageMediaSignature(
+    body: string,
+    references: MessageReferences | undefined,
+    streaming: boolean,
+    cache: MessageTextLayoutCache | undefined,
+    at?: number,
+): string {
+    if (streaming || (!body.includes("![") && !body.includes("artifact"))) return "";
+    return markdownMediaSignature(
+        messageReferencesResolve(body, references, false),
+        cache,
+        false,
+        true,
+        at,
     );
 }
 
@@ -1934,6 +1961,13 @@ export function conversationRowHeight(
             ? ""
             : `people:${people.opens ? "o" : ""}${people.closes ? "c" : ""}${people.named ? "n" : ""}${people.lane ? "l" : ""}${people.leads ? "L" : ""}`,
         contextNoted ? "note" : "",
+        // A picture's shape or a page's height, learned after the text.
+        messageMediaSignature(
+            context.messageLayouts?.text ?? message.text,
+            context.references,
+            message.generationStatus === "streaming",
+            cache?.text,
+        ),
     ].join(":");
     return rowHeightCached(cache, entry, cacheKey, () => {
         let height = messageRowHeight(

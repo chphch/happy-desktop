@@ -717,6 +717,7 @@ export function Message(props: MessageProps) {
                                 local.onFileLinkOpen,
                                 local.layoutRender,
                                 peerMode,
+                                true,
                             ),
                         )
                       : null}
