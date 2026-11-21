@@ -11619,11 +11619,13 @@ function HappyAgentWorkspaceSurface(props: HappyAgentWorkspaceSurfaceProps) {
                                             </>
                                         ) : undefined
                                     }
-                                    // One document needs no strip: the band floats over the
-                                    // content, and without a second tab it goes, giving
-                                    // that document the full height without moving it.
+                                    // The band floats over the content. Outside a task it
+                                    // stays even with one tab or none, since it holds the
+                                    // controls that start a session, close a tab and bring
+                                    // back a closed chat; a task's panes draw their own top
+                                    // edge, and a lone tab there needs no strip.
                                     barOverlay
-                                    barHidden={mainStripTabs.length <= 1}
+                                    barHidden={taskPanes !== undefined && mainStripTabs.length <= 1}
                                     {...(taskMainChrome === "lone" &&
                                     taskMainFront !== undefined &&
                                     !taskMainLocalFront
