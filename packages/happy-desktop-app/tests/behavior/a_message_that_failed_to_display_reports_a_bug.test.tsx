@@ -16,6 +16,7 @@ import {
     happyAgentGroupAccessRefused,
     happyAgentHostNoop,
     happyAgentPanelStoreCreate,
+    happyAgentSideQuestionsStoreCreate,
     HAPPY_AGENT_GROUP_UNLISTED_REFUSAL,
     HAPPY_AGENT_RETAINED_CONVERSATIONS_NONE,
 } from "happy-desktop-state";
@@ -151,6 +152,7 @@ function workspace() {
             },
         }),
         subscribe: () => () => undefined,
+        sideQuestions: happyAgentSideQuestionsStoreCreate({ api: () => undefined }),
         bugReportCreateOpen: () => calls.push("bugReportCreateOpen"),
         taskCreateMessageUpdate: (text: string) => taskComposer.getState().textUpdate(text),
         [Symbol.dispose]: () => undefined,
