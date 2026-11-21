@@ -14110,7 +14110,9 @@ function HappyAgentConversationSurface(props: {
                             workspace.composerTextSubmit();
                         };
                         const restore = props.archivedRestore;
-                        if (restore === undefined) {
+                        // A side question is asked of an archived chat as it stands,
+                        // which stays archived; only a message brings it back.
+                        if (restore === undefined || workspace.composerDraftAsksSideQuestion()) {
                             send();
                             return;
                         }
