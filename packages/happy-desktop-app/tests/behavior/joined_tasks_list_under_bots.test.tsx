@@ -487,14 +487,15 @@ it("lists tasks in Browse without a face or name on a standalone machine, and wi
     expect(team[1]!.text).toContain("Bo Diaz");
 });
 
-it("leaves the Recent section out when nothing is joined", () => {
+it("keeps the Recent heading with no row when nothing is joined, as the way back to archived tasks", () => {
     const { container } = view({
         entries: (actions) => [entry("local", actions, { tasks: [], version: CREATES })],
     });
-    expect(sectionLabels(container)).toEqual(["Bots", "Projects"]);
+    expect(sectionLabels(container)).toEqual(["Bots", "Recent", "Projects"]);
     expect(
         container.querySelector('[data-happy-desktop-ui="sidebar-item"][data-item-id="empty"]'),
     ).toBeNull();
+    expect(container.querySelector('[aria-label="Archived tasks"]')).not.toBeNull();
 });
 
 it("leaves the Recent section out entirely on a Happy Agent from before tasks", () => {

@@ -206,6 +206,8 @@ export interface HappyAgentDirectoryEntry {
      * since, which scoped subtasks wear; absent anywhere but Happy Cloud.
      */
     readonly taskRepositories?: Pick<HappyAgentTaskRepositoriesSnapshot, "tasks" | "changed">;
+    /** This Happy Agent's archived tasks, oldest first: its Tasks heading offers them back. */
+    readonly tasksArchived: HappyAgentSessionListSnapshot["tasksArchived"];
     /** Task acts the host refused, with the reason to show. */
     readonly taskFailures: HappyAgentSessionListSnapshot["taskFailures"];
     /** The reader's pin groups; absent from a server without pins. */
@@ -481,6 +483,7 @@ function projectsRead(
     | "subtaskFailures"
     | "botFailures"
     | "tasks"
+    | "tasksArchived"
     | "taskFailures"
     | "taskPins"
     | "taskPinFailure"
@@ -497,6 +500,7 @@ function projectsRead(
         subtaskFailures: workspace.list.subtaskFailures,
         botFailures: workspace.list.botFailures,
         tasks: workspace.list.tasks,
+        tasksArchived: workspace.list.tasksArchived,
         taskFailures: workspace.list.taskFailures,
         taskPins: workspace.list.taskPins,
         taskPinFailure: workspace.list.taskPinFailure,
@@ -515,6 +519,7 @@ function projectsMatch(
         | "subtaskFailures"
         | "botFailures"
         | "tasks"
+        | "tasksArchived"
         | "taskFailures"
         | "taskPins"
         | "taskPinFailure"
@@ -529,6 +534,7 @@ function projectsMatch(
         entry.subtaskFailures === next.subtaskFailures &&
         entry.botFailures === next.botFailures &&
         entry.tasks === next.tasks &&
+        entry.tasksArchived === next.tasksArchived &&
         entry.taskFailures === next.taskFailures &&
         entry.taskPins === next.taskPins &&
         entry.taskPinFailure === next.taskPinFailure
@@ -632,6 +638,7 @@ export function happyAgentDirectoryStoreCreate(
             subtaskFailures: NO_SUBTASK_FAILURES,
             botFailures: NO_BOT_FAILURES,
             tasks: NO_TASKS,
+            tasksArchived: NO_TASKS,
             taskFailures: NO_TASK_FAILURES,
             status: "connecting",
         },
@@ -1098,6 +1105,7 @@ export function happyAgentDirectoryStoreCreate(
             subtaskFailures: NO_SUBTASK_FAILURES,
             botFailures: NO_BOT_FAILURES,
             tasks: NO_TASKS,
+            tasksArchived: NO_TASKS,
             taskFailures: NO_TASK_FAILURES,
             taskPins: undefined,
             taskPinFailure: undefined,
@@ -1663,6 +1671,7 @@ export function happyAgentDirectoryStoreCreate(
                             subtaskFailures: NO_SUBTASK_FAILURES,
                             botFailures: NO_BOT_FAILURES,
                             tasks: NO_TASKS,
+                            tasksArchived: NO_TASKS,
                             taskFailures: NO_TASK_FAILURES,
                             status: "connecting",
                         },
