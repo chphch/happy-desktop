@@ -329,11 +329,14 @@ it("wears the owner's photo, then the owner's placeholder, then the task's own",
     expect(placeholder("ws_helper")).not.toBeUndefined();
 });
 
-it("leaves a task from the row's own control", () => {
+it("leaves a team's task from the row's own control, even one the reader may archive", () => {
     const { container, actions } = view();
-    const leave = row(container, "ws_billing").querySelector<HTMLElement>(
-        '[data-happy-desktop-ui="sidebar-item-action"]',
-    )!;
+    const control = (id: string) =>
+        row(container, `ws_${id}`).querySelector<HTMLElement>(
+            '[data-happy-desktop-ui="sidebar-item-action"]',
+        )!;
+    expect(control("launch").getAttribute("aria-label")).toBe("Leave Ship the launch");
+    const leave = control("billing");
     expect(leave.getAttribute("aria-label")).toBe("Leave Fix invoice rounding");
     fireEvent.click(leave);
     expect(actions.taskLeave).toHaveBeenCalledWith("billing");
@@ -456,6 +459,23 @@ it("shows no owner face on a standalone machine, only the placeholder each task'
                 ?.getAttribute("data-placeholder-index"),
         ).toBe(String(avatarPlaceholderIndex(id)));
     }
+});
+
+it("archives a task from the row's own control on a standalone machine, where every task is the reader's", () => {
+    const { container, actions } = view({
+        entries: (entryActions) => [entry("local", entryActions, { tasks: STANDALONE_TASKS })],
+    });
+    const control = (id: string) =>
+        row(container, `ws_${id}`).querySelector<HTMLElement>(
+            '[data-happy-desktop-ui="sidebar-item-action"]',
+        )!;
+    // One the host does not let the reader archive is still only left.
+    expect(control("billing").getAttribute("aria-label")).toBe("Leave Fix invoice rounding");
+    const archive = control("launch");
+    expect(archive.getAttribute("aria-label")).toBe("Archive Ship the launch");
+    fireEvent.click(archive);
+    expect(actions.taskArchive).toHaveBeenCalledWith("launch");
+    expect(actions.taskLeave).not.toHaveBeenCalled();
 });
 
 it("lists tasks in Browse without a face or name on a standalone machine, and with them in a team", () => {

@@ -1573,11 +1573,14 @@ const TASK_DRAFT_MARK_WIDTH = 32;
  * front and piles their photos behind it (`RepositoryStack`), and counts the
  * lines changed in all of them together.
  *
- * The trailing control leaves the task. Leaving is the reader's own act on
- * their own list and loses nothing — the task carries on for everyone else and
- * can be joined again — so it is the row's default; archiving, which ends the
- * task for everybody, waits in the row's menu for the people allowed to. A
- * draft is the reader's alone, so it says "Draft" and its control discards it.
+ * The trailing control puts the task away. On a standalone machine every task
+ * is the reader's own and nobody else is in it, so it archives the task when
+ * the host lets the reader, and the Tasks heading's history control brings it
+ * back. In a team, leaving is the reader's own act on their own list and loses
+ * nothing — the task carries on for everyone else and can be joined again — so
+ * the control leaves it there; archiving, which ends the task for everybody,
+ * waits in the row's menu for the people allowed to. A draft is the reader's
+ * alone, so it says "Draft" and its control discards it.
  */
 function taskSidebarItem(
     task: HappyAgentTask,
@@ -1585,6 +1588,7 @@ function taskSidebarItem(
     repositories: readonly RepositoryStackEntry[],
     changeStats: TaskChangeStats | undefined,
 ): SidebarItem {
+    const archives = task.draft !== true && taskRowControlArchives(task);
     return {
         id: task.workspaceId,
         kind: "project",
@@ -1597,13 +1601,27 @@ function taskSidebarItem(
         // geometry when the first message publishes it and the mark goes.
         ...(task.draft === true ? { meta: "Draft", trailingWidth: TASK_DRAFT_MARK_WIDTH } : {}),
         action: {
-            icon: "close" as const,
-            label: task.draft === true ? "Discard draft" : `Leave ${task.name}`,
+            icon: archives ? ("archive" as const) : ("close" as const),
+            label:
+                task.draft === true
+                    ? "Discard draft"
+                    : archives
+                      ? `Archive ${task.name}`
+                      : `Leave ${task.name}`,
             reveal: "hover" as const,
         },
         ...sidebarActivity(task.conversation.activity),
         ...sidebarUnread([task.conversation]),
     };
+}
+
+/**
+ * Whether a task row's own control archives the task rather than leaving it:
+ * on a standalone machine, where a task has no owner because every task is the
+ * reader's own, and only when the host lets the reader archive it.
+ */
+function taskRowControlArchives(task: HappyAgentTask): boolean {
+    return task.owner === null && task.canArchive;
 }
 
 /**
@@ -5444,13 +5462,15 @@ export function AppHappyAgentView(props: AppHappyAgentViewProps) {
                 if (!happyAgent) return;
                 if (happyAgent.status !== "connected") return;
                 const workspace = happyAgent.session?.workspace;
-                // The control on a task leaves it — the reader's own list
-                // loses the row, and the task carries on for everyone else. A
-                // draft has nobody else, so its control discards it instead.
+                // The control on a task puts it away: on a standalone machine
+                // it archives the task, which is the reader's alone; in a team
+                // it leaves it — the reader's own list loses the row, and the
+                // task carries on for everyone else. A draft has nobody else,
+                // so its control discards it.
                 const task = happyAgent.tasks?.find((entry) => entry.workspaceId === row.id);
                 if (task && workspace) {
                     void (
-                        task.draft === true
+                        task.draft === true || taskRowControlArchives(task)
                             ? workspace.taskArchive(task.id)
                             : workspace.taskLeave(task.id)
                     ).catch(() => undefined);
