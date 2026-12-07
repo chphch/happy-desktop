@@ -298,7 +298,7 @@ const menuLabels = () =>
 
 it("lists the joined tasks under the bots, in the reader's order, with their subtasks nested", () => {
     const { container } = view();
-    expect(sectionLabels(container)).toEqual(["Bots", "Recent", "Projects"]);
+    expect(sectionLabels(container)).toEqual(["Bots", "Tasks", "Projects"]);
     expect(rowIds(container)).toEqual([
         "feed",
         "artifacts",
@@ -400,7 +400,7 @@ it("moves a task within the reader's own list with Alt+Arrow", () => {
     vi.unstubAllGlobals();
 });
 
-it("leaves browsing tasks off the Recent heading", () => {
+it("leaves browsing tasks off the Tasks heading", () => {
     const { container } = view();
     expect(container.querySelector('[aria-label="Browse tasks"]')).toBeNull();
 });
@@ -416,16 +416,16 @@ it("hides each connection's Projects section the moment its setting changes", ()
     });
     expect(sectionLabels(container)).toEqual([
         "Bots",
-        "Recent",
+        "Tasks",
         "Projects",
         "Bots",
-        "Recent",
+        "Tasks",
         "Projects",
     ]);
     expect(rowIds(container)).toContain("team/prj_one");
 
     act(() => projectsVisibility.projectsHiddenUpdate("local", true));
-    expect(sectionLabels(container)).toEqual(["Bots", "Recent", "Bots", "Recent", "Projects"]);
+    expect(sectionLabels(container)).toEqual(["Bots", "Tasks", "Bots", "Tasks", "Projects"]);
     expect(rowIds(container)).not.toContain("local/prj_one");
     expect(rowIds(container)).toContain("team/prj_one");
     // Bots and tasks stay listed on both connections.
@@ -487,18 +487,18 @@ it("lists tasks in Browse without a face or name on a standalone machine, and wi
     expect(team[1]!.text).toContain("Bo Diaz");
 });
 
-it("keeps the Recent heading with no row when nothing is joined, as the way back to archived tasks", () => {
+it("keeps the Tasks heading with no row when nothing is joined, as the way back to archived tasks", () => {
     const { container } = view({
         entries: (actions) => [entry("local", actions, { tasks: [], version: CREATES })],
     });
-    expect(sectionLabels(container)).toEqual(["Bots", "Recent", "Projects"]);
+    expect(sectionLabels(container)).toEqual(["Bots", "Tasks", "Projects"]);
     expect(
         container.querySelector('[data-happy-desktop-ui="sidebar-item"][data-item-id="empty"]'),
     ).toBeNull();
     expect(container.querySelector('[aria-label="Archived tasks"]')).not.toBeNull();
 });
 
-it("leaves the Recent section out entirely on a Happy Agent from before tasks", () => {
+it("leaves the Tasks section out entirely on a Happy Agent from before tasks", () => {
     const { container } = view({
         entries: (actions) => [entry("local", actions, { tasks: [], version: "0.4.86" })],
     });
@@ -528,7 +528,7 @@ it("makes a task from the New thread row under Search", () => {
     expect(actions.taskBrowseOpen).not.toHaveBeenCalled();
 });
 
-it("makes a task from the hover-revealed + on the Recent heading", () => {
+it("makes a task from the hover-revealed + on the Tasks heading", () => {
     const onTaskCreateOpen = vi.fn();
     const { container, actions } = view({
         onTaskCreateOpen,

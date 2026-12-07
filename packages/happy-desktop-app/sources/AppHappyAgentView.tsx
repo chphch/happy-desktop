@@ -3577,7 +3577,7 @@ function happyAgentPinsSection(
 }
 
 /**
- * The reader's joined tasks, under the Recent heading below the bots and any
+ * The reader's joined tasks, under the Tasks heading below the bots and any
  * pin groups, in the reader's own order, less the pinned ones. The host puts a
  * task they make, join or write in at the top. Each is
  * a bot's row with its owner's face, and its delegated subtasks nest under it
@@ -3599,7 +3599,7 @@ function happyAgentTasksSection(
     const pinned = pins === undefined ? undefined : happyAgentTaskPinsTaskIds(pins);
     return {
         id: happyAgentTasksSectionId(happyAgent.id),
-        label: "Recent",
+        label: "Tasks",
         items: happyAgentSidebarTree(happyAgent)
             .tasks.filter((task) => pinned?.has(task.id) !== true)
             .flatMap((task) =>
